@@ -47,6 +47,9 @@ def generate_launch_description():
         DeclareLaunchArgument('gait', default_value='trot'),
         DeclareLaunchArgument('balance', default_value='pid'),
         DeclareLaunchArgument('world', default_value='flat'),
+        DeclareLaunchArgument('contact_gated', default_value='false'),
+        DeclareLaunchArgument('slope_compensation', default_value='false'),
+        DeclareLaunchArgument('grf_distribution', default_value='false'),
 
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(
@@ -103,6 +106,9 @@ def generate_launch_description():
                 'use_sim_time': True,
                 'gait': LaunchConfiguration('gait'),
                 'balance': LaunchConfiguration('balance'),
+                'contact_gated': LaunchConfiguration('contact_gated'),
+                'slope_compensation': LaunchConfiguration('slope_compensation'),
+                'grf_distribution': LaunchConfiguration('grf_distribution'),
             }],
         ),
 

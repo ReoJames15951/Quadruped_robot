@@ -1,9 +1,27 @@
 # Quadruped Locomotion Pipeline (ROS 2 + Gazebo)
 
-A dynamic 12-DOF quadruped with progress in Gazebo, driven by **custom** IK gait
-generation (trot / crawl) and a **closed-loop balance controller** using IMU
-feedback. No pre-built quadruped drivers: the controller, gait planner, IK/FK
-solver and balance loops are implemented from scratch in this workspace.
+A dynamic 12-DOF quadruped with arbitrary progress in Gazebo, driven by **custom** IK gait
+generation (trot / crawl) and a **closed-loop balance stack** using IMU feedback. No pre-built
+quadruped drivers: the controller, gait planner, IK/FK solver, state estimator,
+force-distribution MPC and safety layers are implemented from scratch in this workspace.
+
+[![CI](https://github.com/ReoJames15951/Quadruped_robot/actions/workflows/ci.yml/badge.svg)](https://github.com/ReoJames15951/Quadruped_robot/actions/workflows/ci.yml)
+
+## Highlights
+
+- **Two-step force balance**: an outer DCM/LIPM MPC (receding-horizon least squares, pure NumPy)
+  computes the desired CoP; an inner GRF distributor (projection solver with friction cones)
+  allocates per-foot forces and rejects infeasible CoP commands.
+- **State estimation**: 9-DoF EKF fusing IMU accelerometer/attitude with leg-odometry body
+  velocity (foot Jacobians), so balance is closed on an *estimate*, not a commanded polygon.
+- **Contact-aware gaiting**: force/height contact estimates gate swing so feet only lift from
+  confirmed ground contact.
+- **Terrain aware**: a ground-plane fit over stance feet feeds slope tilt into the balance
+  reference instead of fighting it reactively.
+- **Safety layer**: command saturation, `/cmd_vel` watchdog, joint-limit clamping, soft-start
+  ramp, and an estop service.
+- **Configuration cross-checks** in the offline suite keep the YAML, xacro and Python joint
+  ordering from drifting apart.
 
 ```
 quadruped_ws/
@@ -114,12 +132,18 @@ Two interchangeable loops (select via `balance:=`):
    u* = (MᵀWM + rI)⁻¹ MᵀW (ζ_ref − A^k·ζ)
    ```
 
-   `ω = sqrt(g/h)` from the stand height. The CoM state is reconstructed from
-   the stance footprint centroid and the IMU attitude:
-   `x ≈ centroid_x − h·tan(pitch)`. The MPC output is the commanded CoP shift,
-   realized by translating the commanded footholds. Tuned at equilibrium it
-   returns zero control; a disturbed DCM is brought back over the horizon
-   (see `test_mpc_closed_loop_converges`).
+   `ω = sqrt(g/h)` from the stand height. The CoM state is either taken from
+   the EKF (`estimate_state:=true`, default) or reconstructed from the stance
+   footprint centroid and the IMU attitude. The MPC output is the commanded
+   CoP shift, realized by translating the commanded footholds. Tuned at
+   equilibrium it returns zero control; a disturbed DCM is brought back over
+   the horizon (see `test_mpc_closed_loop_converges`).
+
+3. **GRF distribution (`grf_distribution:=true`)** — the CoP command from the
+   DCM loop is turned into per-foot ground reactions by a constrained
+   least-squares solver (projection onto support-polygon equalities and
+   friction cones, PGS-style). Infeasible CoP commands are scaled back until
+   the forces satisfy the constraints; results stream on `/quadruped/grf`.
 
 ## Build & run (Ubuntu 22.04, ROS 2 Humble + Gazebo Classic)
 
@@ -131,7 +155,7 @@ sudo apt install ros-humble-desktop \
   ros-humble-joint-state-publisher-gui ros-humble-rviz2
 
 source /opt/ros/humble/setup.bash
-cd ~/quadruped_ws
+cd ~/quadruped_robot
 colcon build --symlink-install
 source install/setup.bash
 
@@ -153,22 +177,27 @@ Useful topics:
 |-------|------|-------------|
 | `/quadruped/joint_group_position_controller/commands` | Float64MultiArray | 12 joint targets (read-only feedback) |
 | `/quadruped/foot_pose` | PoseArray | commanded feet in `base_link` (RViz) |
-| `/quadruped/gait_state` | String | active gait + balance mode |
+| `/quadruped/gait_state` | String | active gait + balance mode + estop/contact flags |
+| `/quadruped/grf` | Float64MultiArray | 4×3 per-foot ground reactions (GRF mode) |
+| `/quadruped/state` | Float64MultiArray | EKF estimate [x y z vx vy vz] |
 | `/cmd_vel` | Twist | velocity command (x, y, yaw) |
 | `/imu/data` | Imu | IMU used for balance |
 | `/quadruped/joint_states` | JointState | current joint feedback |
+| `/quadruped/estop` | SetBool service | pause/resume locomotion |
 
-Bundle with alternative controller:
+Bundle with alternative controllers:
 
 ```bash
 ros2 launch quadruped_bringup quadruped.launch.py balance:=mpc
 ros2 launch quadruped_bringup quadruped.launch.py gait:=crawl
+ros2 launch quadruped_bringup quadruped.launch.py balance:=mpc grf_distribution:=true   # force-level MPC
+ros2 launch quadruped_bringup quadruped.launch.py contact_gated:=true slope_compensation:=true
 ```
 
-Challenge the balance loop on uneven terrain (built-in bumpy world):
+Challenge the balance loop on uneven terrain (built-in bumpy world, see `docs/tuning.md`):
 
 ```bash
-ros2 launch quadruped_bringup quadruped.launch.py world:=bumpy
+ros2 launch quadruped_bringup quadruped.launch.py world:=bumpy slope_compensation:=true
 ```
 
 Standalone pieces:
@@ -178,18 +207,19 @@ ros2 launch quadruped_description display.launch.py      # model + RViz (no sim)
 ros2 launch quadruped_controller quadruped_controller.launch.py
 ```
 
-Run the offline validation suite (no ROS needed):
+Run the offline validation suite and CI locally (no ROS needed, 48 tests):
 
 ```bash
 cd src/quadruped_controller
-python3 -m pytest test -q     # IK/FK round-trip, gait continuity, MPC, config cross-checks
+python3 -m pytest test -q     # IK/FK, gaits, MPC, GRF, EKF, contact/terrain, safety, config
 ```
 
-The suite also cross-checks configuration consistency: the YAML controller
-joint list, the xacro leg-macro invocations and the Python `JOINT_ORDER` must
-all agree, the raw commanded angles must stay inside the URDF limits, and the
+The suite cross-checks configuration consistency: the YAML controller joint
+list, the xacro leg-macro invocations and the Python `JOINT_ORDER` must all
+agree, the raw commanded angles must stay inside the URDF limits, and the
 spawn stand pose must be reachable — catching configuration drift before you
-ever launch Gazebo.
+ever launch Gazebo. The same suite runs on GitHub Actions and a full
+`colcon build` + `colcon test` in a `ros:humble` container.
 
 ## Tuning knobs
 
@@ -198,16 +228,16 @@ ever launch Gazebo.
   then raise D.
 - MPC: `mpc_omega` (≈ sqrt(9.81/0.24) ≈ 6.4 at stand height; lower for a
   softer response), `mpc_horizon`.
-- Startup: `soft_start_duration` (default 1 s) — the node holds commands at the
-  spawned joint state and ramps to the stand pose, so it never fights the
-  position controller at spawn.
+- Safety: `velocity_max_linear`, `velocity_max_angular`, `command_timeout`,
+  `soft_start_duration`.
+- Full parameter walkthrough + estop bring-up: `docs/tuning.md`.
 
 ## Notes & extension ideas
 
-- The MPC here regulates the DCM/CoP at the kinematic level. A full
-  force-distribution QP (GRF-based MPC over the stance legs) is the natural
-  next step: receive the DCM error from this node and distribute GRFs through
-  the stance polygon.
-- Body height control is open-loop (flat ground assumed). Adding vertical CoM
-  estimation from joint states and a height-correcting term closes that loop.
+- The inner GRF distributor currently works on the CoP reference from the DCM
+  controller. Extending it to a full GRF-based MPC (footfall planning over the
+  horizon with force limits) is the next step — the DCM error and the stance
+  polygon are already exposed.
+- Body height control is open-loop on flat ground; the EKF already estimates
+  vertical CoM, so a height-correcting term is a small add-on.
 - A bump / slope world makes the IMU balance loop visibly engage.

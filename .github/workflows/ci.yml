@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  offline-tests:
+    name: Offline control-math tests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install test dependencies
+        run: pip install numpy pyyaml pytest
+      - name: Run control-math test suite
+        working-directory: src/quadruped_controller
+        run: python -m pytest test -q
+
+  ros2-build:
+    name: ROS 2 Humble build + test
+    runs-on: ubuntu-latest
+    container: ros:humble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ROS 2 / Gazebo dependencies
+        run: |
+          apt-get update
+          apt-get install -y \
+            ros-humble-gazebo-ros-pkgs \
+            ros-humble-gazebo-ros2-control \
+            ros-humble-ros2-control \
+            ros-humble-ros2-controllers \
+            ros-humble-xacro \
+            ros-humble-controller-manager \
+            ros-humble-joint-state-publisher \
+            ros-humble-joint-state-publisher-gui \
+            ros-humble-rviz2
+      - name: Build workspace
+        run: |
+          . /opt/ros/humble/setup.sh
+          colcon build --event-handlers console_direct+
+      - name: Run package tests
+        run: |
+          . /opt/ros/humble/setup.sh
+          source install/setup.sh
+          colcon test --event-handlers console_direct+
