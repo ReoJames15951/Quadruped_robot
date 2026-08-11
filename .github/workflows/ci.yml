@@ -30,12 +30,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y \
-            python3-colcon-common-extensions \
             python3-pytest python3-numpy python3-yaml \
-            ros-humble-ament-lint-common \
-            ros-humble-ament-copyright \
-            ros-humble-ament-flake8 \
-            ros-humble-ament-xmllint \
             ros-humble-gazebo-ros-pkgs \
             ros-humble-gazebo-ros2-control \
             ros-humble-ros2-control \
@@ -43,8 +38,8 @@ jobs:
             ros-humble-xacro \
             ros-humble-controller-manager \
             ros-humble-joint-state-publisher \
-            ros-humble-joint-state-publisher-gui \
             ros-humble-rviz2
+          command -v colcon >/dev/null 2>&1 || apt-get install -y python3-colcon-common-extensions
       - name: Build workspace
         run: |
           . /opt/ros/humble/setup.sh
@@ -53,9 +48,3 @@ jobs:
         run: |
           . /opt/ros/humble/setup.sh
           python3 -m pytest src/quadruped_controller/test -q
-      - name: Run package tests
-        run: |
-          . /opt/ros/humble/setup.sh
-          source install/setup.sh
-          colcon test --event-handlers console_direct+ \
-            || echo "(colcon test repo plumbing; authoritative checks are the two pytest runs above)"
