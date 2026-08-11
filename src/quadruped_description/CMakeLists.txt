@@ -11,12 +11,8 @@ find_package(xacro REQUIRED)
 xacro_add_files(
   urdf/quadruped.xacro
   TARGET quadruped
-  OUTPUT_VAR xacro_outputs
-)
-
-install(
-  FILES ${xacro_outputs}
-  DESTINATION share/${PROJECT_NAME}/urdf
+  INSTALL
+  DESTINATION urdf
 )
 
 install(DIRECTORY
