@@ -1,0 +1,254 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="quadruped">
+
+  <xacro:property name="PI" value="3.141592653589793"/>
+
+  <xacro:property name="L1" value="0.16"/>
+  <xacro:property name="L2" value="0.16"/>
+  <xacro:property name="body_length" value="0.32"/>
+  <xacro:property name="body_width" value="0.16"/>
+  <xacro:property name="body_height" value="0.07"/>
+  <xacro:property name="hip_x" value="0.13"/>
+  <xacro:property name="hip_y" value="0.06"/>
+  <xacro:property name="leg_thickness" value="0.03"/>
+
+  <xacro:macro name="box_inertia" params="m x y z">
+    <inertial>
+      <mass value="${m}"/>
+      <inertia ixx="${m/12.0*(y*y+z*z)}" ixy="0.0" ixz="0.0"
+               iyy="${m/12.0*(x*x+z*z)}" iyz="0.0"
+               izz="${m/12.0*(x*x+y*y)}"/>
+    </inertial>
+  </xacro:macro>
+
+  <material name="body_material">
+    <color rgba="0.2 0.45 0.75 1.0"/>
+  </material>
+  <material name="leg_material">
+    <color rgba="0.35 0.35 0.40 1.0"/>
+  </material>
+  <material name="foot_material">
+    <color rgba="0.9 0.5 0.1 1.0"/>
+  </material>
+
+  <link name="base_link">
+    <visual>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${body_length} ${body_width} ${body_height}"/>
+      </geometry>
+      <material name="body_material"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <geometry>
+        <box size="${body_length} ${body_width} ${body_height}"/>
+      </geometry>
+    </collision>
+    <xacro:box_inertia m="1.2" x="${body_length}" y="${body_width}" z="${body_height}"/>
+  </link>
+
+  <gazebo reference="base_link">
+    <material>Gazebo/Blue</material>
+    <selfCollide>false</selfCollide>
+  </gazebo>
+
+  <xacro:macro name="box_visual" params="name x y z mx my mz rp">
+    <visual>
+      <origin xyz="${x} ${y} ${z}" rpy="${rp}"/>
+      <geometry>
+        <box size="${mx} ${my} ${mz}"/>
+      </geometry>
+      <material name="leg_material"/>
+    </visual>
+  </xacro:macro>
+
+  <xacro:macro name="box_collision" params="x y z mx my mz rp">
+    <collision>
+      <origin xyz="${x} ${y} ${z}" rpy="${rp}"/>
+      <geometry>
+        <box size="${mx} ${my} ${mz}"/>
+      </geometry>
+    </collision>
+  </xacro:macro>
+
+  <xacro:macro name="leg" params="prefix x y yaw abd_sign flex_sign">
+    <link name="${prefix}_hip">
+      <xacro:box_visual name="hip" x="0.0" y="0.0" z="0.0" mx="0.05" my="0.04" mz="0.04" rp="0 0 0"/>
+      <xacro:box_collision x="0.0" y="0.0" z="0.0" mx="0.05" my="0.04" mz="0.04" rp="0 0 0"/>
+      <xacro:box_inertia m="0.20" x="0.05" y="0.04" z="0.04"/>
+    </link>
+
+    <joint name="${prefix}_hip_abduction" type="revolute">
+      <origin xyz="${x} ${y} 0.0" rpy="0 0 ${yaw * PI}"/>
+      <parent link="base_link"/>
+      <child link="${prefix}_hip"/>
+      <axis xyz="${abd_sign} 0 0"/>
+      <limit lower="-0.7" upper="0.7" effort="40.0" velocity="12.0"/>
+      <dynamics damping="0.8" friction="0.05"/>
+    </joint>
+
+    <link name="${prefix}_thigh">
+      <xacro:box_visual name="thigh" x="${L1/2.0}" y="0.0" z="0.0" mx="${L1}" my="${leg_thickness}" mz="${leg_thickness}" rp="0 0 0"/>
+      <xacro:box_collision x="${L1/2.0}" y="0.0" z="0.0" mx="${L1}" my="${leg_thickness}" mz="${leg_thickness}" rp="0 0 0"/>
+      <xacro:box_inertia m="0.28" x="${L1}" y="${leg_thickness}" z="${leg_thickness}"/>
+    </link>
+
+    <joint name="${prefix}_hip_flexion" type="revolute">
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <parent link="${prefix}_hip"/>
+      <child link="${prefix}_thigh"/>
+      <axis xyz="0 ${flex_sign} 0"/>
+      <limit lower="-2.4" upper="2.4" effort="55.0" velocity="12.0"/>
+      <dynamics damping="1.2" friction="0.05"/>
+    </joint>
+
+    <link name="${prefix}_shank">
+      <xacro:box_visual name="shank" x="${L2/2.0}" y="0.0" z="0.0" mx="${L2}" my="${leg_thickness}" mz="${leg_thickness}" rp="0 0 0"/>
+      <xacro:box_collision x="${L2/2.0}" y="0.0" z="0.0" mx="${L2}" my="${leg_thickness}" mz="${leg_thickness}" rp="0 0 0"/>
+      <xacro:box_inertia m="0.18" x="${L2}" y="${leg_thickness}" z="${leg_thickness}"/>
+    </link>
+
+    <joint name="${prefix}_knee_flexion" type="revolute">
+      <origin xyz="${L1} 0 0" rpy="0 0 0"/>
+      <parent link="${prefix}_thigh"/>
+      <child link="${prefix}_shank"/>
+      <axis xyz="0 ${flex_sign} 0"/>
+      <limit lower="-2.4" upper="2.4" effort="45.0" velocity="12.0"/>
+      <dynamics damping="1.2" friction="0.05"/>
+    </joint>
+
+    <link name="${prefix}_foot">
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="0.03 0.03 0.03"/>
+        </geometry>
+        <material name="foot_material"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry>
+          <box size="0.03 0.03 0.03"/>
+        </geometry>
+      </collision>
+      <xacro:box_inertia m="0.05" x="0.03" y="0.03" z="0.03"/>
+    </link>
+
+    <joint name="${prefix}_foot_fixed" type="fixed">
+      <origin xyz="${L1 + L2} 0 0" rpy="0 0 0"/>
+      <parent link="${prefix}_shank"/>
+      <child link="${prefix}_foot"/>
+    </joint>
+
+    <gazebo reference="${prefix}_hip">
+      <material>Gazebo/DarkGrey</material>
+    </gazebo>
+    <gazebo reference="${prefix}_thigh">
+      <material>Gazebo/DarkGrey</material>
+      <mu1>1.0</mu1>
+      <mu2>1.0</mu2>
+    </gazebo>
+    <gazebo reference="${prefix}_shank">
+      <material>Gazebo/DarkGrey</material>
+    </gazebo>
+    <gazebo reference="${prefix}_foot">
+      <material>Gazebo/Orange</material>
+      <mu1>1.3</mu1>
+      <mu2>1.3</mu2>
+      <kp>1000000.0</kp>
+      <kd>100.0</kd>
+    </gazebo>
+  </xacro:macro>
+
+  <xacro:leg prefix="front_left" x="${hip_x}" y="${hip_y}" yaw="0" abd_sign="1" flex_sign="1"/>
+  <xacro:leg prefix="front_right" x="${hip_x}" y="${-hip_y}" yaw="0" abd_sign="-1" flex_sign="-1"/>
+  <xacro:leg prefix="rear_left" x="${-hip_x}" y="${hip_y}" yaw="1" abd_sign="1" flex_sign="1"/>
+  <xacro:leg prefix="rear_right" x="${-hip_x}" y="${-hip_y}" yaw="1" abd_sign="-1" flex_sign="-1"/>
+
+  <gazebo>
+    <plugin filename="libgazebo_ros_imu_sensor.so" name="imu_plugin">
+      <ros><namespace>/</namespace><remapping>~/out:=imu/data</remapping></ros>
+      <update_rate>200.0</update_rate>
+      <body_name>base_link</body_name>
+      <frame_name>base_link_imu</frame_name>
+      <topic_name>imu/data</topic_name>
+      <always_on>true</always_on>
+      <imu_orientation_noise>0.0001</imu_orientation_noise>
+      <imu_angular_velocity_noise>0.0001</imu_angular_velocity_noise>
+      <imu_linear_acceleration_noise>0.003</imu_linear_acceleration_noise>
+    </plugin>
+  </gazebo>
+
+  <gazebo>
+    <plugin filename="libgazebo_ros2_control.so" name="gazebo_ros2_control">
+      <parameters>$(find quadruped_description)/config/quadruped_control.yaml</parameters>
+      <ros2_control name="QuadrupedSystem">
+        <hardware>
+          <plugin>gazebo_ros2_control/GazeboSystem</plugin>
+        </hardware>
+        <joint name="front_left_hip_abduction">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="front_left_hip_flexion">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="front_left_knee_flexion">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="front_right_hip_abduction">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="front_right_hip_flexion">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="front_right_knee_flexion">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="rear_left_hip_abduction">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="rear_left_hip_flexion">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="rear_left_knee_flexion">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="rear_right_hip_abduction">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="rear_right_hip_flexion">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+        <joint name="rear_right_knee_flexion">
+          <command_interface name="position"/>
+          <state_interface name="position"/>
+          <state_interface name="velocity"/>
+        </joint>
+      </ros2_control>
+    </plugin>
+  </gazebo>
+
+</robot>
